@@ -19,14 +19,16 @@ const REC={},RTL=new Set(['fa','ar','ckb']);LANGS.forEach(([c,n,r])=>REC[c]=r);
 $('srcLang').innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
 $('dstLang').innerHTML='<option value="none">🚫 Ingen översättning</option>'+LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
 $('srcLang').value='ckb';$('dstLang').value='none';$('source').value='system';
-let running=false,stream=null,rec=null,finalText='',interimText='',finalTrans='';
-function render(){$('orig').textContent=finalText+interimText;$('trans').textContent=finalTrans;
+let running=false,stream=null,rec=null,finalText='',interimText='',finalTrans='',segments=[];
+const COLORS=['#111827','#2563eb','#dc2626','#059669','#9333ea','#ea580c','#0891b2'];
+function render(){$('orig').innerHTML='';for(const seg of segments){const sp=document.createElement('span');sp.style.color=COLORS[seg.spk%COLORS.length];sp.textContent=(seg.spk?'👤'+seg.spk+' ':'')+seg.text+' ';$('orig').append(sp);}
+if(interimText)$('orig').append(document.createTextNode(interimText));$('trans').textContent=finalTrans;
 $('orig').classList.toggle('rtl',RTL.has($('srcLang').value));$('trans').classList.toggle('rtl',RTL.has($('dstLang').value));
 const none=$('dstLang').value==='none';$('transWrap').style.display=none?'none':'';$('grid').style.gridTemplateColumns=none?'1fr':'';
 $('orig').scrollTop=1e9;$('trans').scrollTop=1e9;}
 $('dstLang').onchange=$('srcLang').onchange=render;
 $('swap').onclick=()=>{if($('dstLang').value==='none')return;const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;render();};
-$('clear').onclick=()=>{finalText=interimText=finalTrans='';render();};
+$('clear').onclick=()=>{finalText=interimText=finalTrans='';segments=[];render();};
 async function translate(t){const src=$('srcLang').value,dst=$('dstLang').value;if(dst==='none'||src===dst)return;
 try{const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,450))+'&langpair='+src+'|'+dst);
 const j=await r.json();const out=j?.responseData?.translatedText;if(out){finalTrans+=out+' ';render();}}catch{}}
@@ -51,11 +53,14 @@ async function aiTranscribe(blob){
   }else{
    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',
     headers:{'Content-Type':'application/json','x-goog-api-key':key},
-    body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Output ONLY transcript. No speech = output nothing.'},
+    body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Identify different speakers by voice. Prefix each speaker turn with [1], [2], [3] etc, same number for same voice within this clip. Output ONLY the labeled transcript. No speech = output nothing.'},
     {inline_data:{mime_type:'audio/webm',data:await b64(blob)}}]}]})});
    const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);
    t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();}
-  if(t&&aiRunning){finalText+=t+' ';render();translate(t);}
+  if(t&&aiRunning){const parts=t.split(/(?=\[\d+\])/);let plain='';
+for(const part of parts){const m=part.match(/^\[(\d+)\]\s*([\s\S]*)$/);const txt=(m?m[2]:part).trim();if(!txt)continue;
+segments.push({spk:m?+m[1]:0,text:txt});plain+=txt+' ';}
+finalText+=plain;render();translate(plain.trim());}
   $('status').textContent='● Lyssnar (AI)...';
  }catch(e){$('status').textContent='❌ AI-fel: '+e.message;}}
 async function startAI(){
@@ -72,7 +77,7 @@ async function startAI(){
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function startRec(){rec=new SR();rec.lang=REC[$('srcLang').value];rec.continuous=true;rec.interimResults=true;
  rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript.trim();
-  if(e.results[i].isFinal){if(t){finalText+=t+' ';translate(t);}}else interim+=t+' ';}interimText=interim;render();};
+  if(e.results[i].isFinal){if(t){finalText+=t+' ';segments.push({spk:0,text:t});translate(t);}}else interim+=t+' ';}interimText=interim;render();};
  rec.onerror=e=>{if(e.error==='not-allowed'){$('status').textContent='Åtkomst nekad';stopAll();}};
  rec.onend=()=>{if(running)setTimeout(()=>{try{rec.start()}catch{}},100);};
  try{rec.start();$('status').textContent='● Lyssnar...';}catch{}}
