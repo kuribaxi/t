@@ -19,9 +19,9 @@ button,select,input{padding:11px 14px;border-radius:8px;font-size:1rem;border:1p
 <button id="start">▶ Starta</button><button id="stop" disabled>■ Stoppa</button><span id="status">Redo</span>
 </div>
 <div class="controls">
-<label>AI för kurdiska<br><select id="provider"><option value="groq">Groq Whisper (enklast, inget projekt)</option><option value="gemini">Gemini</option></select></label>
+<label>AI för kurdiska<br><select id="provider"><option value="gemini">Gemini (bäst för sorani/kurmanji)</option><option value="groq">Groq Whisper (kan INTE kurdiska bra)</option></select></label>
 <label style="flex:1;min-width:260px">API-nyckel (sparas bara i din webbläsare)<br><input id="apiKey" type="password" placeholder="Klistra in nyckel" style="width:100%"></label>
-<a id="keyLink" href="https://console.groq.com/keys" target="_blank" rel="noopener">Hämta gratis nyckel</a>
+<span id="keyInfo" style="font-size:.85rem;color:#6b7280"></span><a id="keyLink" href="https://console.groq.com/keys" target="_blank" rel="noopener">Hämta gratis nyckel</a>
 </div>
 <div class="grid" id="grid">
 <div><strong id="origTitle">Original</strong><div id="orig" class="box"></div></div>
@@ -29,7 +29,7 @@ button,select,input{padding:11px 14px;border-radius:8px;font-size:1rem;border:1p
 </div>
 <div class="controls" style="margin-top:16px"><button id="copyOrig">Kopiera original</button><button id="copyTrans">Kopiera översättning</button><button id="clear">Rensa</button></div>
 <p class="hint"><strong style="color:#dc2626">Viktigt:</strong> dubbelklicka inte filen (file:// ger network-fel). Kör <code>py -m http.server 8000</code> i mappen och öppna <code>http://localhost:8000/livetext-oversattning.html</code><br>
-<strong>Kurdiska:</strong> Chrome klarar inte sorani/kurmanji. Välj Groq ovan, hämta gratis nyckel på console.groq.com/keys (inget projekt behövs), klistra in. Text kommer i bitar var ~5:e sekund.<br>
+<strong>Kurdiska:</strong> använd Gemini, Whisper/Groq kan inte sorani och gissar persiska/arabiska. Gratis Gemini-nyckel: aistudio.google.com/apikey → Create API key → Create in new project.<br>
 <strong>Datorljud:</strong> välj fliken och kryssa i ”Dela ljud”.</p>
 </div>
 <script>
@@ -101,9 +101,11 @@ async function translateFinal(t){
 let aiStream=null,aiRunning=false,aiChain=Promise.resolve();
 function loadKey(){$('apiKey').value=localStorage.getItem('key-'+$('provider').value)||'';
   $('keyLink').href=$('provider').value==='groq'?'https://console.groq.com/keys':'https://aistudio.google.com/apikey';}
-$('provider').onchange=loadKey;
-$('apiKey').oninput=$('apiKey').onchange=()=>localStorage.setItem('key-'+$('provider').value,$('apiKey').value.trim());
-loadKey();
+$('provider').onchange=()=>{loadKey();keyInfo();};
+function keyInfo(){const k=$('apiKey').value.trim();
+  $('keyInfo').textContent=k?('Nyckel: '+k.length+' tecken, börjar "'+k.slice(0,4)+'"'+(k.length<39?' ⚠️ för kort, hela nyckeln kopierades inte (Groq=56 tecken, Gemini=39+)':'')):'';}
+$('apiKey').oninput=$('apiKey').onchange=()=>{localStorage.setItem('key-'+$('provider').value,$('apiKey').value.trim());keyInfo();};
+loadKey();keyInfo();
 const b64=b=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.readAsDataURL(b);});
 async function aiTranscribe(blob){
   const key=$('apiKey').value.trim().replace(/[\s"']/g,'');
@@ -127,7 +129,7 @@ async function aiTranscribe(blob){
     }else{
       const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
         method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
-        body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Output ONLY transcript. No speech = output nothing.'},{inline_data:{mime_type:blob.type||'audio/webm',data:await b64(blob)}}]}]})});
+        body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Output ONLY transcript. No speech = output nothing.'},{inline_data:{mime_type:(blob.type||'audio/webm').split(';')[0] /* ta bort ;codecs=opus, Gemini avvisar det */,data:await b64(blob)}}]}]})});
       const j=await r.json();if(!r.ok||j.error)throw new Error((j.error?.message||r.status)+'');
       t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
     }
@@ -139,11 +141,11 @@ async function startAI(){
   if(!$('apiKey').value.trim()){alert('Klistra in en gratis API-nyckel först.\nGroq: console.groq.com/keys (inget projekt behövs)');stopAll();return;}
   try{aiStream=$('source').value==='system'?stream:await navigator.mediaDevices.getUserMedia({audio:true});}
   catch{$('status').textContent='Mikrofon nekad.';stopAll();return;}
-  aiRunning=true;$('status').textContent='● Lyssnar (AI, text var ~5 s)...';
+  aiRunning=true;$('status').textContent='● Lyssnar (AI, text var ~8 s)...';
   (async()=>{while(aiRunning){
     const blob=await new Promise(res=>{const ch=[];let mr;try{mr=new MediaRecorder(aiStream)}catch{res(null);return;}
       mr.ondataavailable=e=>e.data.size&&ch.push(e.data);mr.onstop=()=>res(new Blob(ch,{type:mr.mimeType}));
-      mr.start();setTimeout(()=>{try{mr.stop()}catch{}},5000);});
+      mr.start();setTimeout(()=>{try{mr.stop()}catch{}},8000);});
     if(!aiRunning)break;
     if(blob)aiChain=aiChain.then(()=>aiTranscribe(blob));
   }})();
