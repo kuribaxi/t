@@ -1,198 +1,93 @@
-<!doctype html>
-<html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Livetext + översättning</title>
-<style>
-:root{font-family:system-ui,sans-serif;background:#f8fafc;color:#111827}body{max-width:1000px;margin:auto;padding:24px}h1{font-size:1.4rem}
-.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:16px}
-button,select,input{padding:11px 14px;border-radius:8px;font-size:1rem;border:1px solid #d1d5db}button{border:0;cursor:pointer}
-#start{background:#2563eb;color:#fff}#stop{background:#ef4444;color:#fff}#copyOrig,#copyTrans,#clear{background:#e5e7eb}button:disabled{opacity:.5}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
-.box{min-height:300px;max-height:60vh;overflow:auto;white-space:pre-wrap;line-height:1.7;font-size:1.15rem;border-radius:8px;padding:16px}
-#orig{background:#f9fafb;border:1px solid #e5e7eb}#trans{background:#eff6ff;border:1px solid #93c5fd}.interim{color:#6b7280}.rtl{direction:rtl;text-align:right}
-#status{font-size:.9rem;color:#6b7280}#status.rec{color:#dc2626;font-weight:700}.hint{font-size:.85rem;color:#6b7280;line-height:1.6}label{font-size:.9rem;color:#374151}
-</style></head><body><h1>🎙 Livetext + översättning</h1><div class="card">
-<div class="controls">
-<label>Ljudkälla<br><select id="source"><option value="mic">🎤 Mikrofon</option><option value="system">🔊 Datorljud (dela flik)</option></select></label>
-<label>Talat språk<br><select id="srcLang"></select></label>
-<button id="swap">⇄</button>
+<!doctype html><html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Livetext + översättning v2</title>
+<style>:root{font-family:system-ui,sans-serif;background:#f8fafc}body{max-width:1000px;margin:auto;padding:24px}.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:14px}button,select,input{padding:11px 14px;border-radius:8px;font-size:1rem;border:1px solid #d1d5db}button{border:0;cursor:pointer}#start{background:#2563eb;color:#fff}#stop{background:#ef4444;color:#fff}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.box{min-height:300px;max-height:60vh;overflow:auto;white-space:pre-wrap;line-height:1.7;font-size:1.15rem;border-radius:8px;padding:16px}#orig{background:#f9fafb;border:1px solid #e5e7eb}#trans{background:#eff6ff;border:1px solid #93c5fd}.rtl{direction:rtl;text-align:right}#status{font-weight:600}.hint{font-size:.85rem;color:#6b7280}</style></head>
+<body><h1>🎙 Livetext + översättning</h1><div class="card">
+<div class="controls"><label>Ljudkälla<br><select id="source"><option value="mic">🎤 Mikrofon</option><option value="system">🔊 Datorljud (dela flik)</option></select></label>
+<label>Talat språk<br><select id="srcLang"></select></label><button id="swap">⇄</button>
 <label>Översätt till<br><select id="dstLang"></select></label>
-<button id="start">▶ Starta</button><button id="stop" disabled>■ Stoppa</button><span id="status">Redo</span>
-</div>
-<div class="controls">
-<label>AI för kurdiska<br><select id="provider"><option value="gemini">Gemini (bäst för sorani/kurmanji)</option><option value="groq">Groq Whisper (kan INTE kurdiska bra)</option></select></label>
-<label style="flex:1;min-width:260px">API-nyckel (sparas bara i din webbläsare)<br><input id="apiKey" type="password" placeholder="Klistra in nyckel" style="width:100%"></label>
-<span id="keyInfo" style="font-size:.85rem;color:#6b7280"></span><a id="keyLink" href="https://console.groq.com/keys" target="_blank" rel="noopener">Hämta gratis nyckel</a>
-</div>
-<div class="grid" id="grid">
-<div><strong id="origTitle">Original</strong><div id="orig" class="box"></div></div>
-<div id="transWrap"><strong id="transTitle">Översättning</strong><div id="trans" class="box"></div></div>
-</div>
-<div class="controls" style="margin-top:16px"><button id="copyOrig">Kopiera original</button><button id="copyTrans">Kopiera översättning</button><button id="clear">Rensa</button></div>
-<p class="hint"><strong style="color:#dc2626">Viktigt:</strong> dubbelklicka inte filen (file:// ger network-fel). Kör <code>py -m http.server 8000</code> i mappen och öppna <code>http://localhost:8000/livetext-oversattning.html</code><br>
-<strong>Kurdiska:</strong> använd Gemini, Whisper/Groq kan inte sorani och gissar persiska/arabiska. Gratis Gemini-nyckel: aistudio.google.com/apikey → Create API key → Create in new project.<br>
-<strong>Datorljud:</strong> välj fliken och kryssa i ”Dela ljud”.</p>
-</div>
+<button id="start">▶ Starta</button><button id="stop" disabled>■ Stoppa</button></div>
+<div id="status">Redo</div>
+<div class="controls" style="margin-top:12px"><label>AI för kurdiska<br><select id="provider"><option value="gemini">Gemini (bäst för sorani/kurmanji)</option><option value="groq">Groq Whisper (kan INTE kurdiska bra)</option></select></label>
+<label style="flex:1;min-width:260px">API-nyckel<br><input id="apiKey" type="password" style="width:100%" placeholder="Klistra in nyckel"></label><span id="keyInfo"></span></div>
+<div class="grid" id="grid"><div><strong>Original</strong><div id="orig" class="box"></div></div>
+<div id="transWrap"><strong>Översättning</strong><div id="trans" class="box"></div></div></div>
+<div class="controls" style="margin-top:14px"><button id="clear">Rensa</button></div>
+<p class="hint">Kurdiska: Gemini-nyckel från aistudio.google.com/apikey. Datorljud: välj fliken och kryssa i Dela ljud.</p></div>
 <script>
 const $=id=>document.getElementById(id);
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-const LANGS=[['sv','Svenska','sv-SE'],['fa','فارسی (Persiska)','fa-IR'],['en','English','en-US'],['tr','Türkçe (Turkiska)','tr-TR'],['az','Azərbaycanca','az-AZ'],['ar','العربية (Arabiska)','ar-SA'],['ckb','کوردی سۆرانی (Sorani)','ckb-IQ'],['ku','Kurdî kurmancî (Kurmanji)','ku-TR'],['ru','Русский (Ryska)','ru-RU']];
-const REC={},NAMES={},RTL=new Set(['fa','ar','ckb']);
-for(const[c,n,r]of LANGS){REC[c]=r;NAMES[c]=n;}
+const LANGS=[['sv','Svenska','sv-SE'],['fa','فارسی (Persiska)','fa-IR'],['en','English','en-US'],['tr','Türkçe','tr-TR'],['az','Azərbaycanca','az-AZ'],['ar','العربية','ar-SA'],['ckb','کوردی سۆرانی (Sorani)','ckb-IQ'],['ku','Kurdî kurmancî','ku-TR'],['ru','Русский','ru-RU']];
+const REC={},RTL=new Set(['fa','ar','ckb']);LANGS.forEach(([c,n,r])=>REC[c]=r);
 $('srcLang').innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
 $('dstLang').innerHTML='<option value="none">🚫 Ingen översättning</option>'+LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
-$('srcLang').value='sv';$('dstLang').value='fa';
-let rec=null,running=false,stream=null,restartTimer=null,finalText='',interimText='',finalTrans='',interimTrans='';
-let translator=null,translatorKey='',translateTimer=null,translateSeq=0;const cache=new Map();
-function render(){
-  $('orig').innerHTML='';$('orig').append(document.createTextNode(finalText));
-  const s=document.createElement('span');s.className='interim';s.textContent=interimText;$('orig').append(s);
-  $('trans').innerHTML='';$('trans').append(document.createTextNode(finalTrans));
-  const s2=document.createElement('span');s2.className='interim';s2.textContent=interimTrans;$('trans').append(s2);
-  $('orig').scrollTop=1e9;$('trans').scrollTop=1e9;
-  $('orig').classList.toggle('rtl',RTL.has($('srcLang').value));
-  $('trans').classList.toggle('rtl',RTL.has($('dstLang').value));
-  const none=$('dstLang').value==='none';
-  $('transWrap').style.display=none?'none':'';$('grid').style.gridTemplateColumns=none?'1fr':'';$('copyTrans').style.display=none?'none':'';
-  $('origTitle').textContent='Original · '+NAMES[$('srcLang').value];
-  $('transTitle').textContent=none?'':'Översättning · '+NAMES[$('dstLang').value];
-}
-/* Översättning */
-async function getTranslator(src,dst){
-  const key=src+'-'+dst;if(translator&&translatorKey===key)return translator;
-  translator=null;translatorKey=key;
-  if('Translator' in window){try{
-    if(await Translator.availability({sourceLanguage:src,targetLanguage:dst})!=='unavailable'){
-      translator=await Translator.create({sourceLanguage:src,targetLanguage:dst,monitor(m){m.addEventListener('downloadprogress',e=>$('status').textContent='Laddar översättare '+Math.round(e.loaded*100)+'%');}});
-      return translator;}
-  }catch{}}
-  return null;
-}
-async function translateOne(text,src,dst){
-  text=text.trim();if(!text||src===dst)return text;
-  const key=src+'|'+dst+'|'+text;if(cache.has(key))return cache.get(key);
-  let out='';const tr=await getTranslator(src,dst);
-  if(tr){try{out=await tr.translate(text)}catch{}}
-  if(!out){
-    const r=await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl='+src+'&tl='+dst+'&dt=t&q='+encodeURIComponent(text.slice(0,900)));
-    const j=await r.json();out=(j?.[0]||[]).map(x=>x?.[0]||'').join('');
-  }
-  if(out)cache.set(key,out);return out;
-}
-function queueInterim(){
-  if($('dstLang').value==='none')return;
-  const seq=++translateSeq,text=interimText.trim();
-  if(!text){interimTrans='';render();return;}
-  clearTimeout(translateTimer);
-  translateTimer=setTimeout(async()=>{
-    const src=$('srcLang').value,dst=$('dstLang').value;
-    try{const tr=await getTranslator(src,dst);if(seq!==translateSeq)return;
-      if(tr&&tr.translateStreaming){let o='';for await(const c of tr.translateStreaming(text)){if(seq!==translateSeq)return;o+=c;interimTrans=o;render();}}
-      else{const o=await translateOne(text,src,dst);if(seq===translateSeq){interimTrans=o;render();}}
-    }catch{}
-  },250);
-}
-async function translateFinal(t){
-  if($('dstLang').value==='none')return;
-  const ready=interimTrans.trim();interimTrans='';
-  if(ready){finalTrans+=ready+' ';render();return;}
-  try{const o=await translateOne(t,$('srcLang').value,$('dstLang').value);if(o){finalTrans+=o+' ';render();}}catch{}
-}
-/* Kurdiska via AI: Groq Whisper eller Gemini, 5s bitar */
-let aiStream=null,aiRunning=false,aiChain=Promise.resolve();
-function loadKey(){$('apiKey').value=localStorage.getItem('key-'+$('provider').value)||'';
-  $('keyLink').href=$('provider').value==='groq'?'https://console.groq.com/keys':'https://aistudio.google.com/apikey';}
-$('provider').onchange=()=>{loadKey();keyInfo();};
-function keyInfo(){const k=$('apiKey').value.trim();
-  $('keyInfo').textContent=k?('Nyckel: '+k.length+' tecken, börjar "'+k.slice(0,4)+'"'+(k.length<39?' ⚠️ för kort, hela nyckeln kopierades inte (Groq=56 tecken, Gemini=39+)':'')):'';}
-$('apiKey').oninput=$('apiKey').onchange=()=>{localStorage.setItem('key-'+$('provider').value,$('apiKey').value.trim());keyInfo();};
-loadKey();keyInfo();
-const b64=b=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.readAsDataURL(b);});
+$('srcLang').value='ckb';$('dstLang').value='none';$('source').value='system';
+let running=false,stream=null,rec=null,finalText='',interimText='',finalTrans='';
+function render(){$('orig').textContent=finalText+interimText;$('trans').textContent=finalTrans;
+$('orig').classList.toggle('rtl',RTL.has($('srcLang').value));$('trans').classList.toggle('rtl',RTL.has($('dstLang').value));
+const none=$('dstLang').value==='none';$('transWrap').style.display=none?'none':'';$('grid').style.gridTemplateColumns=none?'1fr':'';
+$('orig').scrollTop=1e9;$('trans').scrollTop=1e9;}
+$('dstLang').onchange=$('srcLang').onchange=render;
+$('swap').onclick=()=>{if($('dstLang').value==='none')return;const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;render();};
+$('clear').onclick=()=>{finalText=interimText=finalTrans='';render();};
+async function translate(t){const src=$('srcLang').value,dst=$('dstLang').value;if(dst==='none'||src===dst)return;
+try{const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,450))+'&langpair='+src+'|'+dst);
+const j=await r.json();const out=j?.responseData?.translatedText;if(out){finalTrans+=out+' ';render();}}catch{}}
+/* nyckel */
+function loadKey(){$('apiKey').value=localStorage.getItem('key-'+$('provider').value)||'';keyInfo();}
+function keyInfo(){const k=$('apiKey').value.trim();$('keyInfo').textContent=k?`Nyckel: ${k.length} tecken, börjar "${k.slice(0,4)}"`+(k.length<39?' ⚠️ för kort':''):'';}
+$('provider').onchange=loadKey;
+$('apiKey').oninput=()=>{localStorage.setItem('key-'+$('provider').value,$('apiKey').value.trim());keyInfo();};
+loadKey();
+/* Robust base64: ta allt efter 'base64,' (data-URL kan innehålla extra komman i codecs-delen) */
+const b64=b=>new Promise(res=>{const r=new FileReader();r.onload=()=>{const s=r.result;res(s.slice(s.indexOf('base64,')+7));};r.readAsDataURL(b);});
+let aiRunning=false,aiStream=null;
 async function aiTranscribe(blob){
-  const key=$('apiKey').value.trim().replace(/[\s"']/g,'');
-  if(!key)return;
-  if(blob.size<3000){$('status').textContent='● Ljudbit för liten/tyst ('+blob.size+' byte), prata närmare mikrofonen';return;}
-  /* Känn igen nyckeltyp automatiskt */
-  if(key.startsWith('gsk_'))$('provider').value='groq';
-  else if(key.startsWith('AIza')||key.startsWith('AQ.'))$('provider').value='gemini'; /* nya Gemini-nycklar börjar AQ. */
-  $('status').textContent='● Skickar ljud till '+$('provider').value+' ('+Math.round(blob.size/1024)+' kB)...';
-  const sorani=$('srcLang').value==='ckb';
-  try{
-    let t='';
-    if($('provider').value==='groq'){
-      const fd=new FormData();
-      fd.append('file',blob,'audio.webm');fd.append('model','whisper-large-v3');
-      /* Whisper stöder inte 'ku' som språkval, utelämna language och
-         styr med en exempelmening på rätt språk/skrift istället */
-      fd.append('prompt',sorani?'ئەمە دەقێکی کوردی سۆرانییە بە پیتی عەرەبی دەنووسرێت.':'Ev nivîseke kurdî kurmancî ye, bi tîpên latînî tê nivîsandin.');
-      const r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
-      const j=await r.json();if(!r.ok||j.error)throw new Error((j.error?.message||r.status)+'');t=(j.text||'').trim();
-    }else{
-      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
-        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
-        body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Output ONLY transcript. No speech = output nothing.'},{inline_data:{mime_type:(blob.type||'audio/webm').split(';')[0] /* ta bort ;codecs=opus, Gemini avvisar det */,data:await b64(blob)}}]}]})});
-      const j=await r.json();if(!r.ok||j.error)throw new Error((j.error?.message||r.status)+'');
-      t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
-    }
-    if(!t)$('status').textContent='● AI svarade tomt (hörde inget tal i biten), fortsätter...';
-    else if(aiRunning){finalText+=t+' ';render();translateFinal(t);$('status').textContent='● Lyssnar (AI)...';}
-  }catch(e){$('status').textContent='❌ AI-fel: '+e.message;}
-}
+ const key=$('apiKey').value.trim().replace(/[\s"']/g,'');if(!key||blob.size<3000)return;
+ if(key.startsWith('gsk_'))$('provider').value='groq';else if(key.startsWith('AIza')||key.startsWith('AQ.'))$('provider').value='gemini';
+ const sorani=$('srcLang').value==='ckb';$('status').textContent='● Skickar ljud till '+$('provider').value+'...';
+ try{let t='';
+  if($('provider').value==='groq'){const fd=new FormData();fd.append('file',blob,'audio.webm');fd.append('model','whisper-large-v3');
+   fd.append('prompt',sorani?'ئەمە دەقێکی کوردی سۆرانییە.':'Ev nivîseke kurdî kurmancî ye.');
+   const r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
+   const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);t=(j.text||'').trim();
+  }else{
+   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',
+    headers:{'Content-Type':'application/json','x-goog-api-key':key},
+    body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Output ONLY transcript. No speech = output nothing.'},
+    {inline_data:{mime_type:'audio/webm',data:await b64(blob)}}]}]})});
+   const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);
+   t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();}
+  if(t&&aiRunning){finalText+=t+' ';render();translate(t);}
+  $('status').textContent='● Lyssnar (AI)...';
+ }catch(e){$('status').textContent='❌ AI-fel: '+e.message;}}
 async function startAI(){
-  if(!$('apiKey').value.trim()){alert('Klistra in en gratis API-nyckel först.\nGroq: console.groq.com/keys (inget projekt behövs)');stopAll();return;}
-  try{aiStream=$('source').value==='system'?stream:await navigator.mediaDevices.getUserMedia({audio:true});}
-  catch{$('status').textContent='Mikrofon nekad.';stopAll();return;}
-  aiRunning=true;$('status').textContent='● Lyssnar (AI, text var ~8 s)...';
-  (async()=>{while(aiRunning){
-    const blob=await new Promise(res=>{const ch=[];let mr;try{mr=new MediaRecorder(aiStream)}catch{res(null);return;}
-      mr.ondataavailable=e=>e.data.size&&ch.push(e.data);mr.onstop=()=>res(new Blob(ch,{type:mr.mimeType}));
-      mr.start();setTimeout(()=>{try{mr.stop()}catch{}},8000);});
-    if(!aiRunning)break;
-    if(blob)aiChain=aiChain.then(()=>aiTranscribe(blob));
-  }})();
-}
-function stopAI(){aiRunning=false;if(aiStream&&aiStream!==stream)aiStream.getTracks().forEach(t=>t.stop());aiStream=null;}
-/* Chrome livetext för övriga språk */
-function createRec(){
-  const r=new SR();r.lang=REC[$('srcLang').value];r.continuous=true;r.interimResults=true;
-  r.onresult=e=>{let interim='';
-    for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript.trim();
-      if(e.results[i].isFinal){if(t){finalText+=t+' ';translateFinal(t);}}else interim+=t+' ';}
-    interimText=interim;render();queueInterim();};
-  r.onerror=e=>{
-    if(e.error==='no-speech'||e.error==='aborted')return;
-    $('status').textContent=e.error==='network'?(location.protocol==='file:'?'⚠️ Öppna via localhost, inte file://':'Nätverksfel: kontrollera internet/VPN.')
-      :e.error==='not-allowed'?'Åtkomst nekad. Tillåt mikrofon.'
-      :e.error==='language-not-supported'?'Chrome kan inte livetexta '+NAMES[$('srcLang').value]:'Fel: '+e.error;
-    if(e.error!=='network'||location.protocol==='file:')stopAll();};
-  r.onend=()=>{if(!running)return;clearTimeout(restartTimer);restartTimer=setTimeout(()=>running&&startRec(),60);};
-  return r;
-}
-function startRec(){rec=createRec();try{
-  if($('source').value==='system'&&stream)rec.start(stream.getAudioTracks()[0]);else rec.start();
-}catch{if($('source').value==='system'){alert('Din Chrome kan inte livetexta datorljud direkt. Använd mikrofon eller virtuell ljudkabel.');stopAll();}}}
-$('start').onclick=async()=>{
-  const kurdish=$('srcLang').value==='ckb'||$('srcLang').value==='ku';
-  if(!kurdish&&!SR)return alert('Använd Chrome eller Edge.');
-  if($('dstLang').value!=='none'&&$('srcLang').value===$('dstLang').value)return alert('Välj olika språk eller Ingen översättning.');
-  if($('dstLang').value!=='none')getTranslator($('srcLang').value,$('dstLang').value).catch(()=>{});
-  if($('source').value==='system'){
-    try{stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});}catch{return;}
-    if(!stream.getAudioTracks().length){alert('Inget ljud delades. Kryssa i "Dela ljud".');stream.getTracks().forEach(t=>t.stop());stream=null;return;}
-    stream.getVideoTracks().forEach(t=>t.stop());stream.getAudioTracks()[0].onended=()=>stopAll();
-  }
-  running=true;$('start').disabled=true;$('stop').disabled=false;
-  $('status').classList.add('rec');$('status').textContent='● Lyssnar...';
-  kurdish?startAI():startRec();
-};
-function stopAll(){running=false;stopAI();clearTimeout(restartTimer);try{rec&&rec.stop()}catch{}
-  stream?.getTracks().forEach(t=>t.stop());stream=null;interimText=interimTrans='';render();
-  $('start').disabled=false;$('stop').disabled=true;$('status').classList.remove('rec');
-  if(!$('status').textContent.includes('fel')&&!$('status').textContent.includes('⚠️'))$('status').textContent='Stoppad';}
-$('stop').onclick=stopAll;
-$('swap').onclick=()=>{if($('dstLang').value==='none')return;const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;translator=null;render();};
-$('srcLang').onchange=$('dstLang').onchange=()=>{translator=null;render();};
-$('clear').onclick=()=>{finalText=interimText=finalTrans=interimTrans='';cache.clear();render();};
-async function copy(t,btn){await navigator.clipboard.writeText(t);const o=btn.textContent;btn.textContent='Kopierad!';setTimeout(()=>btn.textContent=o,1200);}
-$('copyOrig').onclick=e=>copy(finalText,e.target);$('copyTrans').onclick=e=>copy(finalTrans,e.target);
-render();
+ if(!$('apiKey').value.trim()){alert('Klistra in Gemini-nyckeln först');stopAll();return;}
+ try{aiStream=$('source').value==='system'?stream:await navigator.mediaDevices.getUserMedia({audio:true});}
+ catch{$('status').textContent='Mikrofon nekad';stopAll();return;}
+ aiRunning=true;$('status').textContent='● Lyssnar (AI, text var ~8 s)...';
+ let chain=Promise.resolve();
+ (async()=>{while(aiRunning){
+   const blob=await new Promise(res=>{const ch=[];let mr;try{mr=new MediaRecorder(aiStream)}catch{res(null);return;}
+    mr.ondataavailable=e=>e.data.size&&ch.push(e.data);mr.onstop=()=>res(new Blob(ch,{type:mr.mimeType}));
+    mr.start();setTimeout(()=>{try{mr.stop()}catch{}},8000);});
+   if(blob)chain=chain.then(()=>aiTranscribe(blob));}})();}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function startRec(){rec=new SR();rec.lang=REC[$('srcLang').value];rec.continuous=true;rec.interimResults=true;
+ rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript.trim();
+  if(e.results[i].isFinal){if(t){finalText+=t+' ';translate(t);}}else interim+=t+' ';}interimText=interim;render();};
+ rec.onerror=e=>{if(e.error==='not-allowed'){$('status').textContent='Åtkomst nekad';stopAll();}};
+ rec.onend=()=>{if(running)setTimeout(()=>{try{rec.start()}catch{}},100);};
+ try{rec.start();$('status').textContent='● Lyssnar...';}catch{}}
+async function start(){
+ running=true;$('start').disabled=true;$('stop').disabled=false;
+ if($('source').value==='system'){
+  try{stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});}
+  catch{$('status').textContent='Delning avbruten';stopAll();return;}
+  if(!stream.getAudioTracks().length){$('status').textContent='Inget ljud, kryssa i Dela ljud';stopAll();return;}
+  stream.getVideoTracks().forEach(t=>t.stop());}
+ const kurd=['ckb','ku'].includes($('srcLang').value);
+ if(kurd||$('source').value==='system'&&kurd)startAI();
+ else if($('source').value==='system'){$('status').textContent='Datorljud för detta språk: välj kurdiska/AI eller använd mikrofon';startAI();}
+ else startRec();}
+function stopAll(){running=false;aiRunning=false;$('start').disabled=false;$('stop').disabled=true;
+ try{rec&&rec.stop()}catch{} if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('status').textContent='Stoppad';}
+$('start').onclick=start;$('stop').onclick=stopAll;render();
 </script></body></html>
