@@ -30,9 +30,14 @@ button{border:0;cursor:pointer}#start{background:#2563eb;color:#fff}#stop{backgr
 <button id="stop" disabled>■ Stoppa</button>
 <span id="status">Redo</span>
 </div>
-<div class="grid">
+<div class="controls">
+<label style="flex:1;min-width:280px">Gemini API-nyckel (krävs för sorani/kurmanji, sparas bara i din webbläsare)<br>
+<input id="apiKey" type="password" placeholder="AIza..." style="width:100%;padding:10px;border-radius:8px;border:1px solid #d1d5db"></label>
+<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Hämta gratis nyckel</a>
+</div>
+<div class="grid" id="grid">
 <div><strong id="origTitle">Original</strong><div id="orig" class="box"></div></div>
-<div><strong id="transTitle">Översättning</strong><div id="trans" class="box"></div></div>
+<div id="transWrap"><strong id="transTitle">Översättning</strong><div id="trans" class="box"></div></div>
 </div>
 <div class="controls" style="margin-top:16px">
 <button id="copyOrig">Kopiera original</button>
@@ -56,7 +61,8 @@ const LANGS=[
 const REC_LANG={},NAMES={};
 for(const[code,name,rec]of LANGS){REC_LANG[code]=rec;NAMES[code]=name;}
 const RTL=new Set(['fa','ar','ckb']);
-for(const sel of[$('srcLang'),$('dstLang')])sel.innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
+$('srcLang').innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
+$('dstLang').innerHTML='<option value="none">🚫 Ingen översättning</option>'+LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
 $('srcLang').value='sv';$('dstLang').value='fa';
 let rec=null,running=false,stream=null,restartTimer=null;
 let finalText='',interimText='',finalTrans='',interimTrans='';
@@ -74,7 +80,11 @@ function render(){
   $('orig').classList.toggle('rtl',RTL.has($('srcLang').value));
   $('trans').classList.toggle('rtl',RTL.has($('dstLang').value));
   $('origTitle').textContent='Original · '+NAMES[$('srcLang').value];
-  $('transTitle').textContent='Översättning · '+NAMES[$('dstLang').value];
+  const none=$('dstLang').value==='none';
+  $('transWrap').style.display=none?'none':'';
+  $('grid').style.gridTemplateColumns=none?'1fr':'';
+  $('copyTrans').style.display=none?'none':'';
+  $('transTitle').textContent=none?'':'Översättning · '+NAMES[$('dstLang').value];
 }
 
 /* ---------- Översättning: Chrome Translator först, annars MyMemory ---------- */
@@ -112,6 +122,7 @@ async function translateOne(text,src,dst){
 }
 /* Översätt bara senaste meningen löpande = snabbt. Hela texten översätts mening för mening när den blir final. */
 function queueInterimTranslation(){
+  if($('dstLang').value==='none')return;
   const seq=++translateSeq,text=interimText.trim();
   if(!text){interimTrans='';render();return;}
   clearTimeout(translateTimer);
@@ -125,9 +136,62 @@ function queueInterimTranslation(){
   },250);
 }
 async function translateFinal(sentence){
+  if($('dstLang').value==='none')return;
   const ready=interimTrans.trim();interimTrans='';
   if(ready){finalTrans+=ready+' ';render();return;}
   try{const out=await translateOne(sentence,$('srcLang').value,$('dstLang').value);if(out){finalTrans+=out+' ';render();}}catch{}
+}
+
+/* ---------- Kurdiska: Gemini (samma typ av AI som Gemini/ChatGPT använder) ----------
+   Chrome har ingen sorani/kurmanji. Gemini transkriberar ljudbitar på ~5 s.
+   Kräver egen gratis API-nyckel, den sparas bara i localStorage. */
+let geminiStream=null,geminiRunning=false,geminiChain=Promise.resolve();
+$('apiKey').value=localStorage.getItem('geminiKey')||'';
+$('apiKey').onchange=()=>localStorage.setItem('geminiKey',$('apiKey').value.trim());
+const blobToB64=b=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.readAsDataURL(b);});
+async function geminiTranscribe(blob){
+  const key=$('apiKey').value.trim();if(!key||blob.size<3000)return;
+  const langName=$('srcLang').value==='ckb'?'Sorani Kurdish, written in Arabic script':'Kurmanji Kurdish, written in Latin script';
+  try{
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+encodeURIComponent(key),{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[
+        {text:'Transcribe this audio exactly in '+langName+'. Output ONLY the transcript, no translation, no explanation. If there is no speech, output nothing.'},
+        {inline_data:{mime_type:blob.type||'audio/webm',data:await blobToB64(blob)}}]}]})});
+    const j=await r.json();
+    if(j.error){$('status').textContent='Gemini-fel: '+j.error.message;return;}
+    const t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
+    if(t&&geminiRunning){finalText+=t+' ';render();translateFinal(t);}
+  }catch(e){$('status').textContent='Gemini nätverksfel: '+e.message;}
+}
+async function startGemini(){
+  if(!$('apiKey').value.trim()){
+    alert('Sorani/kurmanji kräver Gemini API-nyckel (gratis).\n1. Öppna aistudio.google.com/apikey\n2. Skapa nyckel\n3. Klistra in den i fältet i sidan');
+    stopAll();return;
+  }
+  try{
+    geminiStream=$('source').value==='system'?stream:await navigator.mediaDevices.getUserMedia({audio:true});
+  }catch(e){$('status').textContent='Mikrofon nekad.';stopAll();return;}
+  geminiRunning=true;
+  $('status').textContent='● Lyssnar (Gemini, text var ~5 s)...';
+  (async()=>{
+    while(geminiRunning){
+      const blob=await new Promise(res=>{
+        const chunks=[];let mr;
+        try{mr=new MediaRecorder(geminiStream);}catch{res(null);return;}
+        mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+        mr.onstop=()=>res(new Blob(chunks,{type:mr.mimeType}));
+        mr.start();setTimeout(()=>{try{mr.stop()}catch{}},5000);
+      });
+      if(!geminiRunning)break;
+      if(blob)geminiChain=geminiChain.then(()=>geminiTranscribe(blob)); /* i ordning */
+    }
+  })();
+}
+function stopGemini(){
+  geminiRunning=false;
+  if(geminiStream&&geminiStream!==stream)geminiStream.getTracks().forEach(t=>t.stop());
+  geminiStream=null;
 }
 
 /* ---------- Livetext: Chromes inbyggda ---------- */
@@ -175,9 +239,9 @@ function startRec(){
 }
 $('start').onclick=async()=>{
   if(!SR)return alert('Använd Chrome eller Edge.');
-  if($('srcLang').value===$('dstLang').value)return alert('Välj två olika språk.');
+  if($('dstLang').value!=='none'&&$('srcLang').value===$('dstLang').value)return alert('Välj två olika språk, eller Ingen översättning.');
   /* Förladda översättaren så första meningen inte väntar */
-  getTranslator($('srcLang').value,$('dstLang').value).catch(()=>{});
+  if($('dstLang').value!=='none')getTranslator($('srcLang').value,$('dstLang').value).catch(()=>{});
   if($('source').value==='system'){
     try{
       stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
@@ -188,10 +252,10 @@ $('start').onclick=async()=>{
   }
   running=true;$('start').disabled=true;$('stop').disabled=false;
   $('status').classList.add('rec');$('status').textContent='● Lyssnar...';
-  startRec();
+  if($('srcLang').value==='ckb'||$('srcLang').value==='ku')startGemini();else startRec();
 };
 function stopAll(){
-  running=false;clearTimeout(restartTimer);
+  running=false;stopGemini();clearTimeout(restartTimer);
   try{rec&&rec.stop()}catch{}
   stream?.getTracks().forEach(t=>t.stop());stream=null;
   interimText='';interimTrans='';render();
@@ -199,7 +263,7 @@ function stopAll(){
   $('status').classList.remove('rec');$('status').textContent='Stoppad';
 }
 $('stop').onclick=stopAll;
-$('swap').onclick=()=>{const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;translator=null;render();if(running){try{rec.stop()}catch{}}};
+$('swap').onclick=()=>{if($('dstLang').value==='none')return;const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;translator=null;render();if(running){try{rec.stop()}catch{}}};
 $('srcLang').onchange=$('dstLang').onchange=()=>{translator=null;render();if(running){try{rec.stop()}catch{}}};
 $('clear').onclick=()=>{finalText=interimText=finalTrans=interimTrans='';cache.clear();render();};
 async function copy(t,btn){await navigator.clipboard.writeText(t);const o=btn.textContent;btn.textContent='Kopierad!';setTimeout(()=>btn.textContent=o,1200);}
