@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Livetext + översättning</title>
+<style>
+:root{font-family:system-ui,sans-serif;background:#f8fafc;color:#111827}
+body{max-width:1000px;margin:auto;padding:24px}h1{font-size:1.4rem}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+button,select{padding:11px 16px;border-radius:8px;font-size:1rem;border:1px solid #d1d5db}
+button{border:0;cursor:pointer}#start{background:#2563eb;color:#fff}#stop{background:#ef4444;color:#fff}
+#copyOrig,#copyTrans,#clear{background:#e5e7eb}button:disabled{opacity:.5}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.box{min-height:300px;max-height:60vh;overflow:auto;white-space:pre-wrap;line-height:1.7;font-size:1.15rem;border-radius:8px;padding:16px}
+#orig{background:#f9fafb;border:1px solid #e5e7eb}#trans{background:#eff6ff;border:1px solid #93c5fd}
+.interim{color:#6b7280}.rtl{direction:rtl;text-align:right}
+#status{font-size:.9rem;color:#6b7280}#status.rec{color:#dc2626;font-weight:700}
+.hint{font-size:.85rem;color:#6b7280;line-height:1.5}label{font-size:.9rem;color:#374151}
+</style></head><body>
+<h1>🎙 Livetext + översättning</h1>
+<div class="card">
+<div class="controls">
+<label>Ljudkälla<br><select id="source">
+<option value="mic">🎤 Mikrofon</option>
+<option value="system">🔊 Datorljud / högtalare (dela flik)</option>
+</select></label>
+<label>Talat språk<br><select id="srcLang">
+<option value="sv">Svenska</option><option value="fa">فارسی (Persiska)</option><option value="en">English</option>
+</select></label>
+<button id="swap" title="Byt språk">⇄</button>
+<label>Översätt till<br><select id="dstLang">
+<option value="fa">فارسی (Persiska)</option><option value="sv">Svenska</option><option value="en">English</option>
+</select></label>
+<button id="start">▶ Starta</button>
+<button id="stop" disabled>■ Stoppa</button>
+<span id="status">Redo</span>
+</div>
+<div class="grid">
+<div><strong id="origTitle">Original</strong><div id="orig" class="box"></div></div>
+<div><strong id="transTitle">Översättning</strong><div id="trans" class="box"></div></div>
+</div>
+<div class="controls" style="margin-top:16px">
+<button id="copyOrig">Kopiera original</button>
+<button id="copyTrans">Kopiera översättning</button>
+<button id="clear">Rensa</button>
+</div>
+<p class="hint">
+<strong>Mikrofon:</strong> fungerar direkt i Chrome/Edge.<br>
+<strong>Datorljud:</strong> välj fliken som spelar ljud och kryssa i <em>”Dela ljud”</em>. Chrome kan bara livetexta delat ljud i nyare versioner. Om din Chrome säger att det inte stöds: spela ljudet i högtalaren och använd mikrofon, eller installera en virtuell ljudkabel (t.ex. VB-CABLE) och välj den som mikrofon i Chrome.<br>
+Översättningen sker löpande medan du pratar, med Chromes inbyggda översättare om den finns, annars via nätet.
+</p>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const REC_LANG={sv:'sv-SE',fa:'fa-IR',en:'en-US'};
+const NAMES={sv:'Svenska',fa:'فارسی',en:'English'};
+let rec=null,running=false,stream=null,restartTimer=null;
+let finalText='',interimText='',finalTrans='',interimTrans='';
+let translator=null,translatorKey='',translateTimer=null,translateSeq=0;
+const cache=new Map();
+
+function render(){
+  $('orig').innerHTML='';
+  $('orig').append(document.createTextNode(finalText));
+  const s=document.createElement('span');s.className='interim';s.textContent=interimText;$('orig').append(s);
+  $('trans').innerHTML='';
+  $('trans').append(document.createTextNode(finalTrans));
+  const s2=document.createElement('span');s2.className='interim';s2.textContent=interimTrans;$('trans').append(s2);
+  $('orig').scrollTop=$('orig').scrollHeight;$('trans').scrollTop=$('trans').scrollHeight;
+  $('orig').classList.toggle('rtl',$('srcLang').value==='fa');
+  $('trans').classList.toggle('rtl',$('dstLang').value==='fa');
+  $('origTitle').textContent='Original · '+NAMES[$('srcLang').value];
+  $('transTitle').textContent='Översättning · '+NAMES[$('dstLang').value];
+}
+
+/* ---------- Översättning: Chrome Translator först, annars MyMemory ---------- */
+async function getTranslator(src,dst){
+  const key=src+'-'+dst;
+  if(translator&&translatorKey===key)return translator;
+  translator=null;translatorKey=key;
+  if('Translator' in window){
+    try{
+      const avail=await Translator.availability({sourceLanguage:src,targetLanguage:dst});
+      if(avail!=='unavailable'){
+        translator=await Translator.create({sourceLanguage:src,targetLanguage:dst,
+          monitor(m){m.addEventListener('downloadprogress',e=>{$('status').textContent='Laddar översättare '+Math.round(e.loaded*100)+'%';});}});
+        return translator;
+      }
+    }catch(e){console.warn(e);}
+  }
+  return null;
+}
+async function translateOne(text,src,dst){
+  text=text.trim();if(!text)return '';
+  if(src===dst)return text;
+  const key=src+'|'+dst+'|'+text;
+  if(cache.has(key))return cache.get(key);
+  let out='';
+  const tr=await getTranslator(src,dst);
+  if(tr){try{out=await tr.translate(text);}catch(e){console.warn(e);}}
+  if(!out){
+    const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(text.slice(0,450))+'&langpair='+src+'|'+dst);
+    const j=await r.json();out=j?.responseData?.translatedText||'';
+  }
+  if(out)cache.set(key,out);
+  return out;
+}
+/* Översätt bara senaste meningen löpande = snabbt. Hela texten översätts mening för mening när den blir final. */
+function queueInterimTranslation(){
+  /* Live som Chromes livetext: översätt interim-texten direkt medan
+     man pratar, strömmande ord för ord. Vänta INTE på final. */
+  const seq=++translateSeq, text=interimText.trim();
+  if(!text){interimTrans='';render();return;}
+  clearTimeout(translateTimer);
+  translateTimer=setTimeout(async()=>{
+    const src=$('srcLang').value,dst=$('dstLang').value;
+    try{
+      const tr=await getTranslator(src,dst);
+      if(seq!==translateSeq)return;
+      if(tr&&tr.translateStreaming){
+        let out='';
+        for await(const chunk of tr.translateStreaming(text)){
+          if(seq!==translateSeq)return; /* nyare tal har kommit, avbryt gammalt */
+          out+=chunk; interimTrans=out; render();
+        }
+      }else{
+        const out=await translateOne(text,src,dst);
+        if(seq===translateSeq){interimTrans=out;render();}
+      }
+    }catch{}
+  },120); /* kort paus bara för att inte översätta varje stavelse */
+}
+async function translateFinal(sentence){
+  /* Interim-översättningen är redan visad live, flytta den direkt
+     till final så det inte blir ett hopp eller väntan. */
+  const ready=interimTrans.trim();
+  interimTrans='';
+  if(ready){finalTrans+=ready+' ';render();return;}
+  try{
+    const out=await translateOne(sentence,$('srcLang').value,$('dstLang').value);
+    if(out){finalTrans+=out+' ';render();}
+  }catch{}
+}
+
+/* ---------- Livetext: Chromes inbyggda ---------- */
+function createRec(){
+  const r=new SR();
+  r.lang=REC_LANG[$('srcLang').value];
+  r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
+  r.onresult=e=>{
+    let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const t=e.results[i][0].transcript.trim();
+      if(e.results[i].isFinal){if(t){finalText+=t+' ';translateFinal(t);}}
+      else interim+=t+' ';
+    }
+    interimText=interim;render();queueInterimTranslation();
+  };
+  r.onerror=e=>{
+    if(e.error==='no-speech'||e.error==='aborted')return;
+    if(e.error==='not-allowed'){$('status').textContent='Åtkomst nekad. Tillåt mikrofon/ljuddelning.';stopAll();}
+    else if(e.error==='language-not-supported'){$('status').textContent='Språket stöds inte av Chrome här.';stopAll();}
+    else if(e.error==='network'){$('status').textContent='Nätverksfel. Öppna via HTTPS/localhost.';}
+    else $('status').textContent='Fel: '+e.error;
+  };
+  r.onend=()=>{
+    if(!running)return;
+    clearTimeout(restartTimer);
+    restartTimer=setTimeout(()=>{if(running)startRec();},60);
+  };
+  return r;
+}
+function startRec(){
+  rec=createRec();
+  try{
+    if($('source').value==='system'&&stream){
+      const track=stream.getAudioTracks()[0];
+      rec.start(track); /* Ny Chrome: livetexta delat ljud direkt */
+    }else rec.start();
+  }catch(e){
+    if($('source').value==='system'){
+      $('status').textContent='Din Chrome kan inte livetexta datorljud direkt.';
+      alert('Din Chrome-version stöder inte livetextning av delat datorljud.\n\nAlternativ:\n1. Uppdatera Chrome\n2. Spela ljudet i högtalaren och välj Mikrofon\n3. Använd virtuell ljudkabel (VB-CABLE) som mikrofon');
+      stopAll();
+    }
+  }
+}
+$('start').onclick=async()=>{
+  if(!SR)return alert('Använd Chrome eller Edge.');
+  if($('srcLang').value===$('dstLang').value)return alert('Välj två olika språk.');
+  /* Förladda översättaren så första meningen inte väntar */
+  getTranslator($('srcLang').value,$('dstLang').value).catch(()=>{});
+  if($('source').value==='system'){
+    try{
+      stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+      if(!stream.getAudioTracks().length){alert('Inget ljud delades. Kryssa i "Dela ljud".');stream.getTracks().forEach(t=>t.stop());stream=null;return;}
+      stream.getVideoTracks().forEach(t=>t.stop());
+      stream.getAudioTracks()[0].onended=()=>stopAll();
+    }catch(e){return;}
+  }
+  running=true;$('start').disabled=true;$('stop').disabled=false;
+  $('status').classList.add('rec');$('status').textContent='● Lyssnar...';
+  startRec();
+};
+function stopAll(){
+  running=false;clearTimeout(restartTimer);
+  try{rec&&rec.stop()}catch{}
+  stream?.getTracks().forEach(t=>t.stop());stream=null;
+  interimText='';interimTrans='';render();
+  $('start').disabled=false;$('stop').disabled=true;
+  $('status').classList.remove('rec');$('status').textContent='Stoppad';
+}
+$('stop').onclick=stopAll;
+$('swap').onclick=()=>{const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;translator=null;render();if(running){try{rec.stop()}catch{}}};
+$('srcLang').onchange=$('dstLang').onchange=()=>{translator=null;render();if(running){try{rec.stop()}catch{}}};
+$('clear').onclick=()=>{finalText=interimText=finalTrans=interimTrans='';cache.clear();render();};
+async function copy(t,btn){await navigator.clipboard.writeText(t);const o=btn.textContent;btn.textContent='Kopierad!';setTimeout(()=>btn.textContent=o,1200);}
+$('copyOrig').onclick=e=>copy(finalText,e.target);
+$('copyTrans').onclick=e=>copy(finalTrans,e.target);
+render();
+</script></body></html>
