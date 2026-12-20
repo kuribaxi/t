@@ -35,9 +35,14 @@ for(const id of['copyOrig','copyTrans'])$(id).dataset.label=$(id).textContent;
 $('copyOrig').onclick=e=>copyText(segments.length?segments.map(x=>(x.spk?'Person '+x.spk+': ':'')+x.text).join('\n'):finalText,e.target);
 $('copyTrans').onclick=e=>copyText(finalTrans,e.target);
 $('clear').onclick=()=>{finalText=interimText=finalTrans='';segments=[];render();};
-async function translate(t){const src=$('srcLang').value,dst=$('dstLang').value;if(dst==='none'||src===dst)return;
-try{const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,450))+'&langpair='+src+'|'+dst);
-const j=await r.json();const out=j?.responseData?.translatedText;if(out){finalTrans+=out+' ';render();}}catch{}}
+const NAMES={sv:'Swedish',fa:'Persian',en:'English',tr:'Turkish',az:'Azerbaijani',ar:'Arabic',ckb:'Sorani Kurdish (Arabic script)',ku:'Kurmanji Kurdish (Latin script)',ru:'Russian'};
+async function translate(t){const src=$('srcLang').value,dst=$('dstLang').value;if(dst==='none'||src===dst||!t.trim())return;
+const key=$('apiKey').value.trim();try{let out='';
+if(key.startsWith('AIza')||key.startsWith('AQ.')){
+const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:'Translate from '+NAMES[src]+' to '+NAMES[dst]+'. Output ONLY the translation: '+t}]}]})});
+const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);out=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
+}else{const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,450))+'&langpair='+src+'|'+dst);const j=await r.json();out=j?.responseData?.translatedText||'';if(out.includes('MYMEMORY'))out='';}
+if(out){finalTrans+=out+' ';render();}}catch(e){$('status').textContent='Översättningsfel: '+e.message;}}
 /* nyckel */
 function loadKey(){$('apiKey').value=localStorage.getItem('key-'+$('provider').value)||'';keyInfo();}
 function keyInfo(){const k=$('apiKey').value.trim();$('keyInfo').textContent=k?`Nyckel: ${k.length} tecken, börjar "${k.slice(0,4)}"`+(k.length<39?' ⚠️ för kort':''):'';}
