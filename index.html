@@ -10,7 +10,7 @@
 <label style="flex:1;min-width:260px">API-nyckel<br><input id="apiKey" type="password" style="width:100%" placeholder="Klistra in nyckel"></label><span id="keyInfo"></span></div>
 <div class="grid" id="grid"><div><strong>Original</strong><div id="orig" class="box"></div></div>
 <div id="transWrap"><strong>Översättning</strong><div id="trans" class="box"></div></div></div>
-<div class="controls" style="margin-top:14px"><button id="copyOrig">📋 Kopiera original</button><button id="copyTrans">📋 Kopiera översättning</button><button id="clear">Rensa</button></div>
+<div class="controls" style="margin-top:14px"><button id="copyOrig">📋 Kopiera original</button><button id="copyTrans">📋 Kopiera översättning</button><button id="clear">Rensa</button><label>PiP visar<br><select id="pipMode"><option value="orig">Original</option><option value="trans">Översättning</option><option value="both">Båda</option></select></label><button id="pipBtn">🪟 Öppna PiP-fönster</button></div>
 <p class="hint">Kurdiska: Gemini-nyckel från aistudio.google.com/apikey. Datorljud: välj fliken och kryssa i Dela ljud.</p></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -25,7 +25,7 @@ function render(){$('orig').innerHTML='';for(const seg of segments){const sp=doc
 if(interimText)$('orig').append(document.createTextNode(interimText));$('trans').textContent=finalTrans;
 $('orig').classList.toggle('rtl',RTL.has($('srcLang').value));$('trans').classList.toggle('rtl',RTL.has($('dstLang').value));
 const none=$('dstLang').value==='none';$('transWrap').style.display=none?'none':'';$('grid').style.gridTemplateColumns=none?'1fr':'';
-$('orig').scrollTop=1e9;$('trans').scrollTop=1e9;}
+$('orig').scrollTop=1e9;$('trans').scrollTop=1e9;updatePip();}
 $('dstLang').onchange=$('srcLang').onchange=render;
 $('swap').onclick=()=>{if($('dstLang').value==='none')return;const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;render();};
 async function copyText(t,btn){if(!t.trim()){btn.textContent='Ingen text än';setTimeout(()=>btn.textContent=btn.dataset.label,1500);return;}
@@ -105,5 +105,22 @@ async function start(){
  else startRec();}
 function stopAll(){running=false;aiRunning=false;$('start').disabled=false;$('stop').disabled=true;
  try{rec&&rec.stop()}catch{} if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('status').textContent='Stoppad';}
+
+let pipWin=null,pipBox=null;
+function updatePip(){if(!pipWin||pipWin.closed||!pipBox)return;const mode=$('pipMode').value;pipBox.innerHTML='';
+ const add=(txt,rtl,color)=>{const d=pipWin.document.createElement('div');d.textContent=txt;d.style.direction=rtl?'rtl':'ltr';d.style.textAlign=rtl?'right':'left';if(color)d.style.color=color;pipBox.append(d);};
+ if(mode!=='trans'){const last=segments.slice(-6);for(const seg of last)add((seg.spk?'👤'+seg.spk+' ':'')+seg.text,RTL.has($('srcLang').value),COLORS[seg.spk%COLORS.length]==='#111827'?'#fff':COLORS[seg.spk%COLORS.length]);}
+ if(mode!=='orig')add(finalTrans.slice(-600),RTL.has($('dstLang').value),'#93c5fd');
+ pipBox.scrollTop=1e9;}
+$('pipMode').onchange=updatePip;
+$('pipBtn').onclick=async()=>{
+ if(!('documentPictureInPicture' in window)){alert('PiP stöds inte i denna webbläsare. Använd Chrome eller Edge.');return;}
+ try{pipWin=await documentPictureInPicture.requestWindow({width:1000,height:170});}catch(e){alert('Kunde inte öppna PiP: '+e.message);return;}
+ const d=pipWin.document;d.title='Livetext';
+ const st=d.createElement('style');st.textContent='body{margin:0;background:#111827;color:#fff;font-family:system-ui,sans-serif}#box{padding:12px 18px;font-size:1.35rem;line-height:1.6;height:100vh;overflow:auto;box-sizing:border-box}';d.head.append(st);
+ pipBox=d.createElement('div');pipBox.id='box';pipBox.textContent='Väntar på text...';d.body.append(pipBox);
+ pipWin.addEventListener('pagehide',()=>{pipWin=null;pipBox=null;});
+ updatePip();};
+
 $('start').onclick=start;$('stop').onclick=stopAll;render();
 </script></body></html>
