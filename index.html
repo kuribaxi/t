@@ -102,11 +102,17 @@ let aiStream=null,aiRunning=false,aiChain=Promise.resolve();
 function loadKey(){$('apiKey').value=localStorage.getItem('key-'+$('provider').value)||'';
   $('keyLink').href=$('provider').value==='groq'?'https://console.groq.com/keys':'https://aistudio.google.com/apikey';}
 $('provider').onchange=loadKey;
-$('apiKey').onchange=()=>localStorage.setItem('key-'+$('provider').value,$('apiKey').value.trim());
+$('apiKey').oninput=$('apiKey').onchange=()=>localStorage.setItem('key-'+$('provider').value,$('apiKey').value.trim());
 loadKey();
 const b64=b=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.readAsDataURL(b);});
 async function aiTranscribe(blob){
-  const key=$('apiKey').value.trim();if(!key||blob.size<3000)return;
+  const key=$('apiKey').value.trim().replace(/[\s"']/g,'');
+  if(!key)return;
+  if(blob.size<3000){$('status').textContent='● Ljudbit för liten/tyst ('+blob.size+' byte), prata närmare mikrofonen';return;}
+  /* Känn igen nyckeltyp automatiskt */
+  if(key.startsWith('gsk_'))$('provider').value='groq';
+  else if(key.startsWith('AIza')||key.startsWith('AQ.'))$('provider').value='gemini'; /* nya Gemini-nycklar börjar AQ. */
+  $('status').textContent='● Skickar ljud till '+$('provider').value+' ('+Math.round(blob.size/1024)+' kB)...';
   const sorani=$('srcLang').value==='ckb';
   try{
     let t='';
@@ -116,16 +122,17 @@ async function aiTranscribe(blob){
       fd.append('language','ku');
       fd.append('prompt',sorani?'کوردی سۆرانی':'Kurdî kurmancî');
       const r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
-      const j=await r.json();if(j.error)throw new Error(j.error.message);t=(j.text||'').trim();
+      const j=await r.json();if(!r.ok||j.error)throw new Error((j.error?.message||r.status)+'');t=(j.text||'').trim();
     }else{
-      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+encodeURIComponent(key),{
-        method:'POST',headers:{'Content-Type':'application/json'},
+      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
+        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Output ONLY transcript. No speech = output nothing.'},{inline_data:{mime_type:blob.type||'audio/webm',data:await b64(blob)}}]}]})});
-      const j=await r.json();if(j.error)throw new Error(j.error.message);
+      const j=await r.json();if(!r.ok||j.error)throw new Error((j.error?.message||r.status)+'');
       t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
     }
-    if(t&&aiRunning){finalText+=t+' ';render();translateFinal(t);}
-  }catch(e){$('status').textContent='AI-fel: '+e.message;}
+    if(!t)$('status').textContent='● AI svarade tomt (hörde inget tal i biten), fortsätter...';
+    else if(aiRunning){finalText+=t+' ';render();translateFinal(t);$('status').textContent='● Lyssnar (AI)...';}
+  }catch(e){$('status').textContent='❌ AI-fel: '+e.message;}
 }
 async function startAI(){
   if(!$('apiKey').value.trim()){alert('Klistra in en gratis API-nyckel först.\nGroq: console.groq.com/keys (inget projekt behövs)');stopAll();return;}
