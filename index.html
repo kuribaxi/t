@@ -1,4 +1,3 @@
-
 <!doctype html><html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Livetext + översättning v2</title>
 <style>:root{font-family:system-ui,sans-serif;background:#f8fafc}body{max-width:1000px;margin:auto;padding:24px}.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:14px}button,select,input{padding:11px 14px;border-radius:8px;font-size:1rem;border:1px solid #d1d5db}button{border:0;cursor:pointer}#start{background:#2563eb;color:#fff}#stop{background:#ef4444;color:#fff}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.box{min-height:300px;max-height:60vh;overflow:auto;white-space:pre-wrap;line-height:1.7;font-size:1.15rem;border-radius:8px;padding:16px}#orig{background:#f9fafb;border:1px solid #e5e7eb}#trans{background:#eff6ff;border:1px solid #93c5fd}.rtl{direction:rtl;text-align:right}#status{font-weight:600}.hint{font-size:.85rem;color:#6b7280}</style></head>
 <body><h1>🎙 Livetext + översättning</h1><div class="card">
@@ -11,7 +10,7 @@
 <label style="flex:1;min-width:260px">API-nyckel<br><input id="apiKey" type="password" style="width:100%" placeholder="Klistra in nyckel"></label><span id="keyInfo"></span></div>
 <div class="grid" id="grid"><div><strong>Original</strong><div id="orig" class="box"></div></div>
 <div id="transWrap"><strong>Översättning</strong><div id="trans" class="box"></div></div></div>
-<div class="controls" style="margin-top:14px"><button id="copyOrig">📋 Kopiera original</button><button id="copyTrans">📋 Kopiera översättning</button><button id="clear">Rensa</button><label>PiP visar<br><select id="pipMode"><option value="orig">Original</option><option value="trans">Översättning</option><option value="both">Båda</option></select></label><label>PiP textfärg<br><input type="color" id="pipText" value="#ffffff"></label><label>PiP bakgrund<br><input type="color" id="pipBg" value="#111827"></label><label><input type="checkbox" id="pipPerson" checked> Personfärger</label><button id="pipBtn">🪟 Öppna PiP-fönster</button></div>
+<div class="controls" style="margin-top:14px"><button id="clear">Rensa</button></div>
 <p class="hint">Kurdiska: Gemini-nyckel från aistudio.google.com/apikey. Datorljud: välj fliken och kryssa i Dela ljud.</p></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -20,30 +19,17 @@ const REC={},RTL=new Set(['fa','ar','ckb']);LANGS.forEach(([c,n,r])=>REC[c]=r);
 $('srcLang').innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
 $('dstLang').innerHTML='<option value="none">🚫 Ingen översättning</option>'+LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
 $('srcLang').value='ckb';$('dstLang').value='none';$('source').value='system';
-let running=false,stream=null,rec=null,finalText='',interimText='',finalTrans='',segments=[];
-const COLORS=['#111827','#2563eb','#dc2626','#059669','#9333ea','#ea580c','#0891b2'];
-function render(){$('orig').innerHTML='';for(const seg of segments){const sp=document.createElement('span');sp.style.color=COLORS[seg.spk%COLORS.length];sp.textContent=(seg.spk?'👤'+seg.spk+' ':'')+seg.text+' ';$('orig').append(sp);}
-if(interimText)$('orig').append(document.createTextNode(interimText));$('trans').textContent=finalTrans;
+let running=false,stream=null,rec=null,finalText='',interimText='',finalTrans='';
+function render(){$('orig').textContent=finalText+interimText;$('trans').textContent=finalTrans;
 $('orig').classList.toggle('rtl',RTL.has($('srcLang').value));$('trans').classList.toggle('rtl',RTL.has($('dstLang').value));
 const none=$('dstLang').value==='none';$('transWrap').style.display=none?'none':'';$('grid').style.gridTemplateColumns=none?'1fr':'';
-$('orig').scrollTop=1e9;$('trans').scrollTop=1e9;updatePip();}
+$('orig').scrollTop=1e9;$('trans').scrollTop=1e9;}
 $('dstLang').onchange=$('srcLang').onchange=render;
 $('swap').onclick=()=>{if($('dstLang').value==='none')return;const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;render();};
-async function copyText(t,btn){if(!t.trim()){btn.textContent='Ingen text än';setTimeout(()=>btn.textContent=btn.dataset.label,1500);return;}
-try{await navigator.clipboard.writeText(t);}catch{const ta=document.createElement('textarea');ta.value=t;document.body.append(ta);ta.select();document.execCommand('copy');ta.remove();}
-btn.textContent='✓ Kopierat';setTimeout(()=>btn.textContent=btn.dataset.label,1500);}
-for(const id of['copyOrig','copyTrans'])$(id).dataset.label=$(id).textContent;
-$('copyOrig').onclick=e=>copyText(segments.length?segments.map(x=>(x.spk?'Person '+x.spk+': ':'')+x.text).join('\n'):finalText,e.target);
-$('copyTrans').onclick=e=>copyText(finalTrans,e.target);
-$('clear').onclick=()=>{finalText=interimText=finalTrans='';segments=[];render();};
-const NAMES={sv:'Swedish',fa:'Persian',en:'English',tr:'Turkish',az:'Azerbaijani',ar:'Arabic',ckb:'Sorani Kurdish (Arabic script)',ku:'Kurmanji Kurdish (Latin script)',ru:'Russian'};
-async function translate(t){const src=$('srcLang').value,dst=$('dstLang').value;if(dst==='none'||src===dst||!t.trim())return;
-const key=$('apiKey').value.trim();try{let out='';
-if(key.startsWith('AIza')||key.startsWith('AQ.')){
-const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:'Translate from '+NAMES[src]+' to '+NAMES[dst]+'. Output ONLY the translation: '+t}]}]})});
-const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);out=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
-}else{const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,450))+'&langpair='+src+'|'+dst);const j=await r.json();out=j?.responseData?.translatedText||'';if(out.includes('MYMEMORY'))out='';}
-if(out){finalTrans+=out+' ';render();}}catch(e){$('status').textContent='Översättningsfel: '+e.message;}}
+$('clear').onclick=()=>{finalText=interimText=finalTrans='';render();};
+async function translate(t){const src=$('srcLang').value,dst=$('dstLang').value;if(dst==='none'||src===dst)return;
+try{const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,450))+'&langpair='+src+'|'+dst);
+const j=await r.json();const out=j?.responseData?.translatedText;if(out){finalTrans+=out+' ';render();}}catch{}}
 /* nyckel */
 function loadKey(){$('apiKey').value=localStorage.getItem('key-'+$('provider').value)||'';keyInfo();}
 function keyInfo(){const k=$('apiKey').value.trim();$('keyInfo').textContent=k?`Nyckel: ${k.length} tecken, börjar "${k.slice(0,4)}"`+(k.length<39?' ⚠️ för kort':''):'';}
@@ -63,16 +49,13 @@ async function aiTranscribe(blob){
    const r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
    const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);t=(j.text||'').trim();
   }else{
-   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',
+   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',
     headers:{'Content-Type':'application/json','x-goog-api-key':key},
-    body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Identify different speakers by voice. Prefix each speaker turn with [1], [2], [3] etc, same number for same voice within this clip. Output ONLY the labeled transcript. No speech = output nothing.'},
+    body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+NAMES[$('srcLang').value]+', using its normal script. Do not transliterate into another language or alphabet. Identify different speakers by voice. Prefix each speaker turn with [1], [2], [3] etc, same number for same voice within this clip. Output ONLY the labeled transcript. No speech = output nothing.'},
     {inline_data:{mime_type:'audio/webm',data:await b64(blob)}}]}]})});
    const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);
    t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();}
-  if(t&&aiRunning){const parts=t.split(/(?=\[\d+\])/);let plain='';
-for(const part of parts){const m=part.match(/^\[(\d+)\]\s*([\s\S]*)$/);const txt=(m?m[2]:part).trim();if(!txt)continue;
-segments.push({spk:m?+m[1]:0,text:txt});plain+=txt+' ';}
-finalText+=plain;render();translate(plain.trim());}
+  if(t&&aiRunning){finalText+=t+' ';render();translate(t);}
   $('status').textContent='● Lyssnar (AI)...';
  }catch(e){$('status').textContent='❌ AI-fel: '+e.message;}}
 async function startAI(){
@@ -89,7 +72,7 @@ async function startAI(){
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function startRec(){rec=new SR();rec.lang=REC[$('srcLang').value];rec.continuous=true;rec.interimResults=true;
  rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript.trim();
-  if(e.results[i].isFinal){if(t){finalText+=t+' ';segments.push({spk:0,text:t});translate(t);}}else interim+=t+' ';}interimText=interim;render();};
+  if(e.results[i].isFinal){if(t){finalText+=t+' ';translate(t);}}else interim+=t+' ';}interimText=interim;render();};
  rec.onerror=e=>{if(e.error==='not-allowed'){$('status').textContent='Åtkomst nekad';stopAll();}};
  rec.onend=()=>{if(running)setTimeout(()=>{try{rec.start()}catch{}},100);};
  try{rec.start();$('status').textContent='● Lyssnar...';}catch{}}
@@ -106,24 +89,5 @@ async function start(){
  else startRec();}
 function stopAll(){running=false;aiRunning=false;$('start').disabled=false;$('stop').disabled=true;
  try{rec&&rec.stop()}catch{} if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('status').textContent='Stoppad';}
-
-let pipWin=null,pipBox=null;
-function updatePip(){if(!pipWin||pipWin.closed||!pipBox)return;const mode=$('pipMode').value;pipWin.document.body.style.background=$('pipBg').value;pipBox.style.color=$('pipText').value;pipBox.innerHTML='';
- const add=(txt,rtl,color)=>{const d=pipWin.document.createElement('div');d.textContent=txt;d.style.direction=rtl?'rtl':'ltr';d.style.textAlign=rtl?'right':'left';if(color)d.style.color=color;pipBox.append(d);};
- if(mode!=='trans'){const last=segments.slice(-6);for(const seg of last)add((seg.spk?'👤'+seg.spk+' ':'')+seg.text,RTL.has($('srcLang').value),$('pipPerson').checked?(COLORS[seg.spk%COLORS.length]==='#111827'?$('pipText').value:COLORS[seg.spk%COLORS.length]):$('pipText').value);}
- if(mode!=='orig')add(finalTrans.slice(-600),RTL.has($('dstLang').value),$('pipText').value);
- pipBox.scrollTop=1e9;}
-$('pipMode').onchange=updatePip;
-for(const id of['pipText','pipBg','pipPerson']){const v=localStorage.getItem(id);if(v!==null){if(id==='pipPerson')$(id).checked=v==='1';else $(id).value=v;}
-$(id).oninput=()=>{localStorage.setItem(id,id==='pipPerson'?($(id).checked?'1':'0'):$(id).value);updatePip();};}
-$('pipBtn').onclick=async()=>{
- if(!('documentPictureInPicture' in window)){alert('PiP stöds inte i denna webbläsare. Använd Chrome eller Edge.');return;}
- try{pipWin=await documentPictureInPicture.requestWindow({width:1000,height:170});}catch(e){alert('Kunde inte öppna PiP: '+e.message);return;}
- const d=pipWin.document;d.title='Livetext';
- const st=d.createElement('style');st.textContent='body{margin:0;background:#111827;color:#fff;font-family:system-ui,sans-serif}#box{padding:12px 18px;font-size:1.35rem;line-height:1.6;height:100vh;overflow:auto;box-sizing:border-box}';d.head.append(st);
- pipBox=d.createElement('div');pipBox.id='box';pipBox.textContent='Väntar på text...';d.body.append(pipBox);
- pipWin.addEventListener('pagehide',()=>{pipWin=null;pipBox=null;});
- updatePip();};
-
 $('start').onclick=start;$('stop').onclick=stopAll;render();
 </script></body></html>
