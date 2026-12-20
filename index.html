@@ -10,7 +10,7 @@
 <label style="flex:1;min-width:260px">API-nyckel<br><input id="apiKey" type="password" style="width:100%" placeholder="Klistra in nyckel"></label><span id="keyInfo"></span></div>
 <div class="grid" id="grid"><div><strong>Original</strong><div id="orig" class="box"></div></div>
 <div id="transWrap"><strong>Översättning</strong><div id="trans" class="box"></div></div></div>
-<div class="controls" style="margin-top:14px"><button id="clear">Rensa</button></div>
+<div class="controls" style="margin-top:14px"><button id="copyOrig">📋 Kopiera original</button><button id="copyTrans">📋 Kopiera översättning</button><button id="clear">Rensa</button></div>
 <p class="hint">Kurdiska: Gemini-nyckel från aistudio.google.com/apikey. Datorljud: välj fliken och kryssa i Dela ljud.</p></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -28,6 +28,12 @@ const none=$('dstLang').value==='none';$('transWrap').style.display=none?'none':
 $('orig').scrollTop=1e9;$('trans').scrollTop=1e9;}
 $('dstLang').onchange=$('srcLang').onchange=render;
 $('swap').onclick=()=>{if($('dstLang').value==='none')return;const a=$('srcLang').value;$('srcLang').value=$('dstLang').value;$('dstLang').value=a;render();};
+async function copyText(t,btn){if(!t.trim()){btn.textContent='Ingen text än';setTimeout(()=>btn.textContent=btn.dataset.label,1500);return;}
+try{await navigator.clipboard.writeText(t);}catch{const ta=document.createElement('textarea');ta.value=t;document.body.append(ta);ta.select();document.execCommand('copy');ta.remove();}
+btn.textContent='✓ Kopierat';setTimeout(()=>btn.textContent=btn.dataset.label,1500);}
+for(const id of['copyOrig','copyTrans'])$(id).dataset.label=$(id).textContent;
+$('copyOrig').onclick=e=>copyText(segments.length?segments.map(x=>(x.spk?'Person '+x.spk+': ':'')+x.text).join('\n'):finalText,e.target);
+$('copyTrans').onclick=e=>copyText(finalTrans,e.target);
 $('clear').onclick=()=>{finalText=interimText=finalTrans='';segments=[];render();};
 async function translate(t){const src=$('srcLang').value,dst=$('dstLang').value;if(dst==='none'||src===dst)return;
 try{const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,450))+'&langpair='+src+'|'+dst);
