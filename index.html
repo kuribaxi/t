@@ -119,8 +119,9 @@ async function aiTranscribe(blob){
     if($('provider').value==='groq'){
       const fd=new FormData();
       fd.append('file',blob,'audio.webm');fd.append('model','whisper-large-v3');
-      fd.append('language','ku');
-      fd.append('prompt',sorani?'کوردی سۆرانی':'Kurdî kurmancî');
+      /* Whisper stöder inte 'ku' som språkval, utelämna language och
+         styr med en exempelmening på rätt språk/skrift istället */
+      fd.append('prompt',sorani?'ئەمە دەقێکی کوردی سۆرانییە بە پیتی عەرەبی دەنووسرێت.':'Ev nivîseke kurdî kurmancî ye, bi tîpên latînî tê nivîsandin.');
       const r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
       const j=await r.json();if(!r.ok||j.error)throw new Error((j.error?.message||r.status)+'');t=(j.text||'').trim();
     }else{
