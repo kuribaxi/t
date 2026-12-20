@@ -57,10 +57,14 @@ async function aiTranscribe(blob){
  if(key.startsWith('gsk_'))$('provider').value='groq';else if(key.startsWith('AIza')||key.startsWith('AQ.'))$('provider').value='gemini';
  const sorani=$('srcLang').value==='ckb';$('status').textContent='● Skickar ljud till '+$('provider').value+'...';
  try{let t='';
-  if($('provider').value==='groq'){const fd=new FormData();fd.append('file',blob,'audio.webm');fd.append('model','whisper-large-v3');
+  if($('provider').value==='groq'){let r,j;
+   for(const model of['whisper-large-v3','whisper-large-v3-turbo']){
+   const fd=new FormData();fd.append('file',blob,'audio.webm');fd.append('model',model);
    fd.append('prompt',sorani?'ئەمە دەقێکی کوردی سۆرانییە.':'Ev nivîseke kurdî kurmancî ye.');
-   const r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
-   const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);t=(j.text||'').trim();
+   r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
+   j=await r.json();if(r.ok)break;if(r.status!==429)throw new Error(j.error?.message||r.status);}
+   if(!r.ok){aiRunning=false;throw new Error('Groq dagsgräns nådd (100 anrop/dag). Byt till Gemini i listan och klistra in Gemini-nyckeln, eller vänta tills gränsen nollställs.');}
+   t=(j.text||'').trim();
   }else{
    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',
     headers:{'Content-Type':'application/json','x-goog-api-key':key},
@@ -77,12 +81,12 @@ async function startAI(){
  if(!$('apiKey').value.trim()){alert('Klistra in Gemini-nyckeln först');stopAll();return;}
  try{aiStream=$('source').value==='system'?stream:await navigator.mediaDevices.getUserMedia({audio:true});}
  catch{$('status').textContent='Mikrofon nekad';stopAll();return;}
- aiRunning=true;$('status').textContent='● Lyssnar (AI, text var ~8 s)...';
+ aiRunning=true;$('status').textContent='● Lyssnar (AI, text var ~'+($('provider').value==='groq'?'20':'8')+' s)...';
  let chain=Promise.resolve();
  (async()=>{while(aiRunning){
    const blob=await new Promise(res=>{const ch=[];let mr;try{mr=new MediaRecorder(aiStream)}catch{res(null);return;}
     mr.ondataavailable=e=>e.data.size&&ch.push(e.data);mr.onstop=()=>res(new Blob(ch,{type:mr.mimeType}));
-    mr.start();setTimeout(()=>{try{mr.stop()}catch{}},8000);});
+    mr.start();setTimeout(()=>{try{mr.stop()}catch{}},$('provider').value==='groq'?20000:8000);});
    if(blob)chain=chain.then(()=>aiTranscribe(blob));}})();}
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function startRec(){rec=new SR();rec.lang=REC[$('srcLang').value];rec.continuous=true;rec.interimResults=true;
