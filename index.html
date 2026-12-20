@@ -1,3 +1,4 @@
+
 <!doctype html><html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Livetext + översättning v2</title>
 <style>:root{font-family:system-ui,sans-serif;background:#f8fafc}body{max-width:1000px;margin:auto;padding:24px}.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:14px}button,select,input{padding:11px 14px;border-radius:8px;font-size:1rem;border:1px solid #d1d5db}button{border:0;cursor:pointer}#start{background:#2563eb;color:#fff}#stop{background:#ef4444;color:#fff}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.box{min-height:300px;max-height:60vh;overflow:auto;white-space:pre-wrap;line-height:1.7;font-size:1.15rem;border-radius:8px;padding:16px}#orig{background:#f9fafb;border:1px solid #e5e7eb}#trans{background:#eff6ff;border:1px solid #93c5fd}.rtl{direction:rtl;text-align:right}#status{font-weight:600}.hint{font-size:.85rem;color:#6b7280}</style></head>
 <body><h1>🎙 Livetext + översättning</h1><div class="card">
@@ -10,7 +11,7 @@
 <label style="flex:1;min-width:260px">API-nyckel<br><input id="apiKey" type="password" style="width:100%" placeholder="Klistra in nyckel"></label><span id="keyInfo"></span></div>
 <div class="grid" id="grid"><div><strong>Original</strong><div id="orig" class="box"></div></div>
 <div id="transWrap"><strong>Översättning</strong><div id="trans" class="box"></div></div></div>
-<div class="controls" style="margin-top:14px"><button id="copyOrig">📋 Kopiera original</button><button id="copyTrans">📋 Kopiera översättning</button><button id="clear">Rensa</button><label>PiP visar<br><select id="pipMode"><option value="orig">Original</option><option value="trans">Översättning</option><option value="both">Båda</option></select></label><button id="pipBtn">🪟 Öppna PiP-fönster</button></div>
+<div class="controls" style="margin-top:14px"><button id="copyOrig">📋 Kopiera original</button><button id="copyTrans">📋 Kopiera översättning</button><button id="clear">Rensa</button><label>PiP visar<br><select id="pipMode"><option value="orig">Original</option><option value="trans">Översättning</option><option value="both">Båda</option></select></label><label>PiP textfärg<br><input type="color" id="pipText" value="#ffffff"></label><label>PiP bakgrund<br><input type="color" id="pipBg" value="#111827"></label><label><input type="checkbox" id="pipPerson" checked> Personfärger</label><button id="pipBtn">🪟 Öppna PiP-fönster</button></div>
 <p class="hint">Kurdiska: Gemini-nyckel från aistudio.google.com/apikey. Datorljud: välj fliken och kryssa i Dela ljud.</p></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -107,12 +108,14 @@ function stopAll(){running=false;aiRunning=false;$('start').disabled=false;$('st
  try{rec&&rec.stop()}catch{} if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('status').textContent='Stoppad';}
 
 let pipWin=null,pipBox=null;
-function updatePip(){if(!pipWin||pipWin.closed||!pipBox)return;const mode=$('pipMode').value;pipBox.innerHTML='';
+function updatePip(){if(!pipWin||pipWin.closed||!pipBox)return;const mode=$('pipMode').value;pipWin.document.body.style.background=$('pipBg').value;pipBox.style.color=$('pipText').value;pipBox.innerHTML='';
  const add=(txt,rtl,color)=>{const d=pipWin.document.createElement('div');d.textContent=txt;d.style.direction=rtl?'rtl':'ltr';d.style.textAlign=rtl?'right':'left';if(color)d.style.color=color;pipBox.append(d);};
- if(mode!=='trans'){const last=segments.slice(-6);for(const seg of last)add((seg.spk?'👤'+seg.spk+' ':'')+seg.text,RTL.has($('srcLang').value),COLORS[seg.spk%COLORS.length]==='#111827'?'#fff':COLORS[seg.spk%COLORS.length]);}
- if(mode!=='orig')add(finalTrans.slice(-600),RTL.has($('dstLang').value),'#93c5fd');
+ if(mode!=='trans'){const last=segments.slice(-6);for(const seg of last)add((seg.spk?'👤'+seg.spk+' ':'')+seg.text,RTL.has($('srcLang').value),$('pipPerson').checked?(COLORS[seg.spk%COLORS.length]==='#111827'?$('pipText').value:COLORS[seg.spk%COLORS.length]):$('pipText').value);}
+ if(mode!=='orig')add(finalTrans.slice(-600),RTL.has($('dstLang').value),$('pipText').value);
  pipBox.scrollTop=1e9;}
 $('pipMode').onchange=updatePip;
+for(const id of['pipText','pipBg','pipPerson']){const v=localStorage.getItem(id);if(v!==null){if(id==='pipPerson')$(id).checked=v==='1';else $(id).value=v;}
+$(id).oninput=()=>{localStorage.setItem(id,id==='pipPerson'?($(id).checked?'1':'0'):$(id).value);updatePip();};}
 $('pipBtn').onclick=async()=>{
  if(!('documentPictureInPicture' in window)){alert('PiP stöds inte i denna webbläsare. Använd Chrome eller Edge.');return;}
  try{pipWin=await documentPictureInPicture.requestWindow({width:1000,height:170});}catch(e){alert('Kunde inte öppna PiP: '+e.message);return;}
