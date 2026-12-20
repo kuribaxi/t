@@ -36,11 +36,21 @@ $('copyOrig').onclick=e=>copyText(segments.length?segments.map(x=>(x.spk?'Person
 $('copyTrans').onclick=e=>copyText(finalTrans,e.target);
 $('clear').onclick=()=>{finalText=interimText=finalTrans='';segments=[];render();};
 const NAMES={sv:'Swedish',fa:'Persian',en:'English',tr:'Turkish',az:'Azerbaijani',ar:'Arabic',ckb:'Sorani Kurdish (Arabic script)',ku:'Kurmanji Kurdish (Latin script)',ru:'Russian'};
+let geminiModel='gemini-3.5-flash-lite';
+async function geminiCall(key,parts){
+ const models=[geminiModel,'gemini-3.5-flash','gemini-2.5-flash-lite','gemini-3.1-flash-lite'].filter((v,i,a)=>a.indexOf(v)===i);
+ let lastErr='';
+ for(const model of models){
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}]})});
+  const j=await r.json();
+  if(r.ok){geminiModel=model;return (j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();}
+  lastErr=j.error?.message||(''+r.status);
+  if(r.status!==429&&r.status!==404)throw new Error(lastErr);}
+ aiRunning=false;throw new Error('Gemini dagsgräns nådd på alla modeller. Vänta till imorgon, byt till Groq, eller skapa en ny nyckel i ett nytt projekt på aistudio.google.com/apikey');}
 async function translate(t){const src=$('srcLang').value,dst=$('dstLang').value;if(dst==='none'||src===dst||!t.trim())return;
 const key=$('apiKey').value.trim();try{let out='';
 if(key.startsWith('AIza')||key.startsWith('AQ.')){
-const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:'Translate from '+NAMES[src]+' to '+NAMES[dst]+'. Output ONLY the translation: '+t}]}]})});
-const jj=await r.json();if(!r.ok)throw new Error(jj.error?.message||r.status);out=(jj.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
+out=await geminiCall(key,[{text:'Translate from '+NAMES[src]+' to '+NAMES[dst]+'. Output ONLY the translation: '+t}]);
 }else{const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(t.slice(0,450))+'&langpair='+src+'|'+dst);const jj=await r.json();out=jj?.responseData?.translatedText||'';if(out.includes('MYMEMORY'))out='';}
 if(out){finalTrans+=out+' ';render();}}catch(e){$('status').textContent='Översättningsfel: '+e.message;}}
 /* nyckel */
@@ -66,11 +76,7 @@ async function aiTranscribe(blob){
    if(!r.ok){aiRunning=false;throw new Error('Groq dagsgräns nådd (100 anrop/dag). Byt till Gemini i listan och klistra in Gemini-nyckeln, eller vänta tills gränsen nollställs.');}
    t=(j.text||'').trim();
   }else{
-   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',
-    headers:{'Content-Type':'application/json','x-goog-api-key':key},
-    body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+NAMES[$('srcLang').value]+', using its normal script. Do not transliterate into another language or alphabet. Identify different speakers by voice. Prefix each speaker turn with [1], [2], [3] etc, same number for same voice within this clip. Output ONLY the labeled transcript. No speech = output nothing.'},
-    {inline_data:{mime_type:'audio/webm',data:await b64(blob)}}]}]})});
-   const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);
+   t=await geminiCall(key,[{text:'Transcribe exactly in '+NAMES[$('srcLang').value]+', using its normal script. Do not transliterate into another language or alphabet. Identify different speakers by voice. Prefix each speaker turn with [1], [2], [3] etc, same number for same voice within this clip. Output ONLY the labeled transcript. No speech = output nothing.'},{inline_data:{mime_type:'audio/webm',data:await b64(blob)}}]);}
    t=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();}
   if(t&&aiRunning){const parts=t.split(/(?=\[\d+\])/);let plain='';
 for(const part of parts){const m=part.match(/^\[(\d+)\]\s*([\s\S]*)$/);const txt=(m?m[2]:part).trim();if(!txt)continue;segments.push({spk:m?+m[1]:0,text:txt});plain+=txt+' ';}
@@ -81,12 +87,12 @@ async function startAI(){
  if(!$('apiKey').value.trim()){alert('Klistra in Gemini-nyckeln först');stopAll();return;}
  try{aiStream=$('source').value==='system'?stream:await navigator.mediaDevices.getUserMedia({audio:true});}
  catch{$('status').textContent='Mikrofon nekad';stopAll();return;}
- aiRunning=true;$('status').textContent='● Lyssnar (AI, text var ~'+($('provider').value==='groq'?'20':'8')+' s)...';
+ aiRunning=true;$('status').textContent='● Lyssnar (AI, text var ~'+($('provider').value==='groq'?'20':'15')+' s)...';
  let chain=Promise.resolve();
  (async()=>{while(aiRunning){
    const blob=await new Promise(res=>{const ch=[];let mr;try{mr=new MediaRecorder(aiStream)}catch{res(null);return;}
     mr.ondataavailable=e=>e.data.size&&ch.push(e.data);mr.onstop=()=>res(new Blob(ch,{type:mr.mimeType}));
-    mr.start();setTimeout(()=>{try{mr.stop()}catch{}},$('provider').value==='groq'?20000:8000);});
+    mr.start();setTimeout(()=>{try{mr.stop()}catch{}},$('provider').value==='groq'?20000:15000);});
    if(blob)chain=chain.then(()=>aiTranscribe(blob));}})();}
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function startRec(){rec=new SR();rec.lang=REC[$('srcLang').value];rec.continuous=true;rec.interimResults=true;
