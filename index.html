@@ -49,7 +49,7 @@ async function aiTranscribe(blob){
    const r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
    const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);t=(j.text||'').trim();
   }else{
-   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{method:'POST',
+   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',
     headers:{'Content-Type':'application/json','x-goog-api-key':key},
     body:JSON.stringify({contents:[{parts:[{text:'Transcribe exactly in '+(sorani?'Sorani Kurdish, Arabic script':'Kurmanji Kurdish, Latin script')+'. Output ONLY transcript. No speech = output nothing.'},
     {inline_data:{mime_type:'audio/webm',data:await b64(blob)}}]}]})});
